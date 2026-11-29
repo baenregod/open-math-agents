@@ -734,7 +734,7 @@ theorem prefix_certificate (m k : ℕ) (hm : 0 < m) (hk : 0 < k)
     have tpos : 0<T := by dsimp [T]; positivity
     have pbound : p ≤ k.primeFactors.card*(sigma 1 m+1) := rough_part hm k1 hc prim
     have g := g_steps p 0 e T (by dsimp [T]; nlinarith)
-    simp [G] at g
+    simp at g
     change G p e ≤ T^e at g
     have inc : sigma 1 (m*p^e)+1 ≤ (sigma 1 m+1)*T^e := by
       rw [hsig]
@@ -863,10 +863,10 @@ open Finset Nat ArithmeticFunction OMA.S_mo_145144
 
 /-- A squarefree tail whose least prime is at least x has divisor-sum ratio
 at most (1+1/x)^h where h counts its primes. -/
-private lemma squarefree_cap {m k x : ℕ} (hk : 0 < k) (hm : 0 < m)
-    (cop : m.Coprime k) (prim : PrimitivePseudoperfect (m*k)) (sqk : Squarefree k)
+private lemma squarefree_cap {D S k x : ℕ} (hk : 0 < k)
+    (mass : D*k ≤ S*sigma 1 k) (sqk : Squarefree k)
     (minBound : x≤k.minFac) :
-    2*m*x^k.primeFactors.card ≤ sigma 1 m*(x+1)^k.primeFactors.card := by
+    D*x^k.primeFactors.card ≤ S*(x+1)^k.primeFactors.card := by
   classical
   let s := k.primeFactors
   have one (p : ℕ) (hp : p∈s) : k.factorization p=1 := Nat.factorization_eq_one_of_squarefree sqk
@@ -887,39 +887,48 @@ private lemma squarefree_cap {m k x : ℕ} (hk : 0 < k) (hm : 0 < m)
     _ = ∏ q ∈ s, x*(q+1) := by rw [Finset.prod_mul_distrib,Finset.prod_const,← sig]
     _ ≤ _ := bound
     _ = _ := by rw [Finset.prod_mul_distrib, Finset.prod_const,prodK]
-  have ab := abundant prim.1
-  rw [isMultiplicative_sigma.map_mul_of_coprime cop] at ab
   apply Nat.le_of_mul_le_mul_right (c:=k) _ hk
   calc
-    _ = x^k.primeFactors.card*(2*(m*k)) := by ring
-    _ ≤ x^k.primeFactors.card*(sigma 1 m*sigma 1 k) := Nat.mul_le_mul_left _ ab
-    _ = sigma 1 m*(x^k.primeFactors.card*sigma 1 k) := by ring
-    _ ≤ sigma 1 m*((x+1)^k.primeFactors.card*k) := Nat.mul_le_mul_left _ bounded
+    _ = x^k.primeFactors.card*(D*k) := by ring
+    _ ≤ x^k.primeFactors.card*(S*sigma 1 k) := Nat.mul_le_mul_left _ mass
+    _ = S*(x^k.primeFactors.card*sigma 1 k) := by ring
+    _ ≤ S*((x+1)^k.primeFactors.card*k) := Nat.mul_le_mul_left _ bounded
     _ = _ := by ring
 
-private def searchCap (m S h : ℕ) : ℕ :=
-  ([2,4,8,16,32,64,128,256,512,1024,2048,4096,8192] : List ℕ).find?
-    (fun v => S*(v+2)^h < 2*m*(v+1)^h) |>.getD (h*(S+1))
+/-- Return an upper bound candidate by bisection. The certificate checks the
+endpoint independently, so correctness is independent of the search heuristic. -/
+private def searchCap (D S h : ℕ) : ℕ :=
+  let bound := h*(S+1)
+  let rec bisect (low high : ℕ) : ℕ → ℕ
+    | 0 => high
+    | fuel+1 =>
+      if high≤low then high else
+      let mid := (low+high)/2
+      if S*(mid+2)^h < D*(mid+1)^h then bisect low mid fuel
+      else bisect (mid+1) high fuel
+  bisect 0 bound (bound.log2+2)
 
 /-- A Boolean certificate. Each branch either proves an explicit inequality or
 recurses on every possible value of the next prime. -/
-def sqCert (m S T lo : ℕ) : ℕ → Bool
+def sqCert (m S T D lo : ℕ) : ℕ → Bool
   | 0 => decide (S<T)
   | h+1 =>
-    if 6∣m ∨ (h+2)*(S+1)≤T ∨ (h=0 ∧ S<T) ∨ S*(lo+1)^(h+1)<2*m*lo^(h+1) then true else
-    let B := min ((h+1)*(S+1)) (searchCap m S (h+1))
-    decide (B=(h+1)*(S+1) ∨ S*(B+2)^(h+1)<2*m*(B+1)^(h+1)) &&
-      ((List.range' lo (B+1-lo)).all fun p =>
-        if p.Prime then sqCert (m*p) (S*(p+1)) (T*T) (p+1) h else true)
+    if 6∣m ∨ (h+2)*(S+1)≤T ∨ (h=0 ∧ S<T) ∨ S*(lo+1)^(h+1)<D*lo^(h+1) then true else
+    let B := min ((h+1)*(S+1)) (searchCap D S (h+1))
+    decide (B=(h+1)*(S+1) ∨ S*(B+2)^(h+1)<D*(B+1)^(h+1)) &&
+      (decide ((h=0 ∧ S*(B+1)<T*T) ∨ (h+1)*(S*(B+1)+1)≤T*T) ||
+      (List.range' lo (B+1-lo)).all fun p =>
+        if p.Prime then sqCert (m*p) (S*(p+1)) (T*T) (max (D*p) (S*(p+1)+1)) (p+1) h else true)
 termination_by h => h
 
-theorem sqCert_sound {h m k lo : ℕ} (hm : 0 < m) (hk : 0 < k) (cop : m.Coprime k)
+theorem sqCert_sound {h m k D lo : ℕ} (hm : 0 < m) (hk : 0 < k) (cop : m.Coprime k)
     (prim : PrimitivePseudoperfect (m*k)) (big : 6 < m*k) (sqk : Squarefree k)
     (len : k.primeFactors.card=h) (lower : k≠1 → lo≤k.minFac)
-    (check : sqCert m (sigma 1 m) (2^m.divisors.card) lo h=true) :
+    (mass : k≠1 → D*k ≤ sigma 1 m*sigma 1 k)
+    (check : sqCert m (sigma 1 m) (2^m.divisors.card) D lo h=true) :
     sigma 1 (m*k)<2^(m*k).divisors.card := by
   classical
-  induction h generalizing m k lo with
+  induction h generalizing m k D lo with
   | zero =>
     have k1 : k=1 := by
       by_contra ne
@@ -955,11 +964,11 @@ theorem sqCert_sound {h m k lo : ℕ} (hm : 0 < m) (hk : 0 < k) (cop : m.Coprime
     have tm : 2^(m*p).divisors.card = 2^m.divisors.card*2^m.divisors.card := by
       have pv : sigma 0 p=2 := by simpa only [pow_one] using sigma_zero_apply_prime_pow hp (i:=1)
       rw [← sigma_zero_apply,isMultiplicative_sigma.map_mul_of_coprime cp.1,pv,sigma_zero_apply,pow_mul,pow_two]
-    have cap {x : ℕ} (hx : x≤p) : 2*m*x^(h+1) ≤ sigma 1 m*(x+1)^(h+1) := by
-      simpa [len] using squarefree_cap hk hm cop prim sqk hx
+    have cap {x : ℕ} (hx : x≤p) : D*x^(h+1) ≤ sigma 1 m*(x+1)^(h+1) := by
+      simpa [len] using squarefree_cap hk (mass ne) sqk hx
     let S := sigma 1 m
     let T := 2^m.divisors.card
-    change sqCert m S T lo (h+1)=true at check
+    change sqCert m S T D lo (h+1)=true at check
     rw [sqCert] at check
     split at check
     next cases =>
@@ -979,9 +988,9 @@ theorem sqCert_sound {h m k lo : ℕ} (hm : 0 < m) (hk : 0 < k) (cop : m.Coprime
         simpa [pk] using good_cofactor hm hp (e:=1) (by decide) cp.1 hprim good
       · exact False.elim ((cap (lower ne)).not_gt impossible)
     next _ =>
-      let B := min ((h+1)*(S+1)) (searchCap m S (h+1))
+      let B := min ((h+1)*(S+1)) (searchCap D S (h+1))
       have splitc := Bool.and_eq_true_iff.mp check
-      have boundB : B=(h+1)*(S+1) ∨ S*(B+2)^(h+1)<2*m*(B+1)^(h+1) := of_decide_eq_true splitc.1
+      have boundB : B=(h+1)*(S+1) ∨ S*(B+2)^(h+1)<D*(B+1)^(h+1) := of_decide_eq_true splitc.1
       have pmax : p≤B := by
         rcases boundB with same | smal
         · rw [same,← len];exact rough_part hm k1 cop prim
@@ -992,9 +1001,6 @@ theorem sqCert_sound {h m k lo : ℕ} (hm : 0 < m) (hk : 0 < k) (cop : m.Coprime
         have := lower ne
         change lo≤p at this
         omega
-      have sub := List.all_eq_true.mp splitc.2 p pmem
-      simp only [hp,if_pos] at sub
-      rw [← sm,← tm] at sub
       have nextp (lne:l≠1) : p+1≤l.minFac := by
         have q := Nat.minFac_prime lne
         have dv := Nat.minFac_dvd l
@@ -1003,25 +1009,71 @@ theorem sqCert_sound {h m k lo : ℕ} (hm : 0 < m) (hk : 0 < k) (cop : m.Coprime
         have neq : l.minFac≠p := by intro same; apply noP; rw [←same];exact Nat.mem_primeFactors.mpr ⟨q,dv,lpos.ne'⟩
         omega
       have divl : l∣k := fac ▸ dvd_mul_left l p
-      exact eq ▸ ih (by have := hp.pos; positivity) lpos (Nat.coprime_mul_iff_left.mpr ⟨cp.2,copl⟩)
-        (eq.symm ▸ prim) (eq.symm ▸ big) (sqk.squarefree_of_dvd divl) lenl nextp sub
+      have nextMass (lne:l≠1) : max (D*p) (sigma 1 (m*p)+1)*l ≤ sigma 1 (m*p)*sigma 1 l := by
+        rw [max_mul_of_nonneg _ _ (Nat.zero_le l)]
+        apply max_le
+        · have curr := mass ne
+          have sigp : sigma 1 p=p+1 := by
+            have sp := sigma_one_apply_prime_pow hp (i:=1)
+            simpa [Finset.sum_range_succ,Nat.add_comm] using sp
+          rw [← fac,isMultiplicative_sigma.map_mul_of_coprime copl,sigp] at curr
+          simpa [sm,Nat.mul_assoc] using curr
+        · have cm := cofactor_mass (m:=m*p) (k:=l) (Nat.mul_pos hm hp.pos) (by omega)
+                (Nat.coprime_mul_iff_left.mpr ⟨cp.2,copl⟩) (eq.symm ▸ prim)
+          have lk : l ≤ sigma 1 l := by
+            rw [sigma_one_apply]
+            exact Finset.single_le_sum (f:=id) (fun _ _ => Nat.zero_le _) (Nat.mem_divisors.mpr ⟨dvd_refl l,lpos.ne'⟩)
+          rw [Nat.mul_sub] at cm
+          have le := Nat.mul_le_mul_left (sigma 1 (m*p)) lk
+          rw [Nat.add_mul,one_mul]
+          omega
+      rcases Bool.or_eq_true_iff.mp splitc.2 with stop | descend
+      · have win : (h=0 ∧ S*(B+1)<T*T) ∨ (h+1)*(S*(B+1)+1)≤T*T := of_decide_eq_true stop
+        have sl : sigma 1 (m*p) ≤ S*(B+1) := by
+          rw [sm];exact Nat.mul_le_mul_left _ (by omega)
+        rcases win with ⟨last,win⟩ | win
+        · subst h
+          have l1 : l=1 := by
+            by_contra v
+            have mem := Nat.mem_primeFactors.mpr ⟨Nat.minFac_prime v,Nat.minFac_dvd l,lpos.ne'⟩
+            have pos := Finset.card_pos.mpr ⟨_,mem⟩
+            omega
+          have same : m*p=m*k := by simpa [l1] using eq
+          rw [← same,tm]
+          exact lt_of_le_of_lt sl win
+        · rw [←eq]
+          apply prefix_certificate _ _ (Nat.mul_pos hm hp.pos) lpos (Nat.coprime_mul_iff_left.mpr ⟨cp.2,copl⟩) (eq.symm ▸ prim)
+          rw [lenl,tm]
+          exact (Nat.mul_le_mul_left (h+1) (Nat.add_le_add_right sl 1)).trans win
+      · have sub := List.all_eq_true.mp descend p pmem
+        simp only [hp,if_pos] at sub
+        rw [← sm,← tm] at sub
+        exact eq ▸ ih (by have := hp.pos; positivity) lpos (Nat.coprime_mul_iff_left.mpr ⟨cp.2,copl⟩)
+          (eq.symm ▸ prim) (eq.symm ▸ big) (sqk.squarefree_of_dvd divl) lenl nextp nextMass sub
 
 set_option maxRecDepth 16000 in
 set_option maxHeartbeats 5000000 in
-private theorem up_to_five : ∀ i : Fin 6, sqCert 1 1 2 2 i.val=true := by decide +kernel
+private theorem up_to_seven : ∀ i : Fin 8, sqCert 1 1 2 2 2 i.val=true := by decide +kernel
 
 /-- Every squarefree primitive pseudoperfect number with
-at most five distinct primes satisfies the strict divisor-sum bound. -/
-theorem squarefree_five {n : ℕ} (prim : PrimitivePseudoperfect n) (hsq : Squarefree n)
-    (few : n.primeFactors.card≤5) : sigma 1 n<2^n.divisors.card := by
+at most seven distinct primes satisfies the strict divisor-sum bound. -/
+theorem squarefree_seven {n : ℕ} (prim : PrimitivePseudoperfect n) (hsq : Squarefree n)
+    (few : n.primeFactors.card≤7) : sigma 1 n<2^n.divisors.card := by
   by_cases big : 6<n
-  · have chk := up_to_five ⟨n.primeFactors.card,by omega⟩
+  · have chk := up_to_seven ⟨n.primeFactors.card,by omega⟩
     have b := sqCert_sound (m:=1) (k:=n) (lo:=2) (h:=n.primeFactors.card)
       (by decide) prim.1.1 (by simp) (by simpa using prim) (by simpa using big) hsq rfl
-      (fun ne => (Nat.minFac_prime ne).two_le) (by simpa using chk)
+      (fun ne => (Nat.minFac_prime ne).two_le) (D:=2) (fun _ => by simpa using abundant prim.1) (by simpa using chk)
     simpa using b
   · have upper : n≤6 := by omega
     have ab := abundant prim.1
     interval_cases n <;> first | decide +kernel | (exfalso; revert ab; decide +kernel)
 
+end OMA.PrimitiveCofactor
+
+namespace OMA.PrimitiveCofactor
+open Nat ArithmeticFunction OMA.S_mo_145144
+theorem squarefree_five {n : ℕ} (prim : PrimitivePseudoperfect n) (hsq : Squarefree n)
+    (few : n.primeFactors.card ≤ 5) : sigma 1 n < 2^n.divisors.card :=
+  squarefree_seven prim hsq (by omega)
 end OMA.PrimitiveCofactor
